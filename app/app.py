@@ -5,7 +5,7 @@ app = Flask(__name__)
 
 @app.route("/")
 def home():
-    return jsonify(message="Hello from my cloud project", host=socket.gethostname())
+    return jsonify(message="Hello from my cloud project v2", host=socket.gethostname())
 
 @app.route("/health")
 def health():
