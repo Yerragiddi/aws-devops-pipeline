@@ -171,3 +171,48 @@ resource "aws_iam_role_policy" "github_deploy" {
 output "github_role_arn" {
   value = aws_iam_role.github_deploy.arn
 }
+
+# ---------- Monitoring ----------
+variable "alert_email" {
+  description = "Where alarm emails go"
+  type        = string
+}
+
+resource "aws_sns_topic" "alerts" {
+  name = "devops-app-alerts"
+}
+
+resource "aws_sns_topic_subscription" "email" {
+  topic_arn = aws_sns_topic.alerts.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
+# Fires if the server fails its AWS health checks (or stops reporting)
+resource "aws_cloudwatch_metric_alarm" "status_check" {
+  alarm_name          = "devops-app-status-check-failed"
+  namespace           = "AWS/EC2"
+  metric_name         = "StatusCheckFailed"
+  dimensions          = { InstanceId = aws_instance.app.id }
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 2
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+}
+
+# Fires if the CPU stays high for 10 minutes
+resource "aws_cloudwatch_metric_alarm" "cpu_high" {
+  alarm_name          = "devops-app-cpu-high"
+  namespace           = "AWS/EC2"
+  metric_name         = "CPUUtilization"
+  dimensions          = { InstanceId = aws_instance.app.id }
+  statistic           = "Average"
+  period              = 300
+  evaluation_periods  = 2
+  threshold           = 80
+  comparison_operator = "GreaterThanThreshold"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+}
