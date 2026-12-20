@@ -62,7 +62,8 @@ resource "aws_instance" "app" {
   instance_type          = "t3.micro"
   key_name               = "aws-learning-key"
   vpc_security_group_ids = [aws_security_group.app.id]
-
+  iam_instance_profile   = aws_iam_instance_profile.ec2.name
+ 
   user_data = <<-EOF
     #!/bin/bash
     apt-get update
@@ -83,4 +84,86 @@ resource "aws_instance" "app" {
 
 output "public_ip" {
   value = aws_instance.app.public_ip
+}
+# Lets AWS Systems Manager control the server (no SSH needed)
+resource "aws_iam_role" "ec2_ssm" {
+  name = "devops-app-ec2-ssm"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ssm_core" {
+  role       = aws_iam_role.ec2_ssm.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "ec2" {
+  name = "devops-app-ec2-profile"
+  role = aws_iam_role.ec2_ssm.name
+}
+
+# Lets GitHub Actions log in to AWS without stored keys
+resource "aws_iam_openid_connect_provider" "github" {
+  url             = "https://token.actions.githubusercontent.com"
+  client_id_list  = ["sts.amazonaws.com"]
+  thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+}
+
+resource "aws_iam_role" "github_deploy" {
+  name = "github-actions-deploy"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = aws_iam_openid_connect_provider.github.arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        }
+        StringLike = {
+          "token.actions.githubusercontent.com:sub" = "repo:Yerragiddi/aws-devops-pipeline:ref:refs/heads/main"
+        }
+      }
+    }]
+  })
+}
+
+# The only things GitHub is allowed to do
+resource "aws_iam_role_policy" "github_deploy" {
+  name = "ssm-send-command"
+  role = aws_iam_role.github_deploy.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = ["ssm:SendCommand"]
+        Resource = [
+          "arn:aws:ssm:ap-south-1::document/AWS-RunShellScript",
+          "arn:aws:ec2:ap-south-1:*:instance/*"
+        ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetCommandInvocation"]
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeInstances"]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+output "github_role_arn" {
+  value = aws_iam_role.github_deploy.arn
 }

@@ -23,3 +23,29 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t cloud-app app
+
+  deploy:
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::051677107261:role/github-actions-deploy
+          aws-region: ap-south-1
+
+      - name: Deploy to EC2 through SSM
+        run: |
+          INSTANCE_ID=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=devops-portfolio-app" "Name=instance-state-name,Values=running" \
+            --query "Reservations[0].Instances[0].InstanceId" --output text)
+          if [ "$INSTANCE_ID" = "None" ]; then echo "No running server found"; exit 1; fi
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters 'commands=["cd /opt/app && git pull","cd /opt/app/app && docker build -t cloud-app .","docker rm -f myapp || true","docker run -d --restart unless-stopped -p 80:5000 --name myapp cloud-app"]' \
+            --query "Command.CommandId" --output text)
+          aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "$INSTANCE_ID"
