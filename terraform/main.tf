@@ -63,7 +63,7 @@ resource "aws_instance" "app" {
   key_name               = "aws-learning-key"
   vpc_security_group_ids = [aws_security_group.app.id]
   iam_instance_profile   = aws_iam_instance_profile.ec2.name
- 
+
   user_data = <<-EOF
     #!/bin/bash
     apt-get update
@@ -85,6 +85,7 @@ resource "aws_instance" "app" {
 output "public_ip" {
   value = aws_instance.app.public_ip
 }
+
 # Lets AWS Systems Manager control the server (no SSH needed)
 resource "aws_iam_role" "ec2_ssm" {
   name = "devops-app-ec2-ssm"
@@ -128,7 +129,10 @@ resource "aws_iam_role" "github_deploy" {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
         }
         StringLike = {
-          "token.actions.githubusercontent.com:sub" = "repo:Yerragiddi/aws-devops-pipeline:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub" = [
+            "repo:Yerragiddi/aws-devops-pipeline:ref:refs/heads/main",
+            "repo:Yerragiddi@219646746/aws-devops-pipeline@1504217199:ref:refs/heads/main"
+          ]
         }
       }
     }]
